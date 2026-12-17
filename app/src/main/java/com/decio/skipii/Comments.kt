@@ -74,6 +74,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.ThumbUp
 import androidx.compose.material3.CircularProgressIndicator
@@ -636,6 +637,17 @@ private fun CommentRow(comment: Comment, @Suppress("UNUSED_PARAMETER") state: Co
                 if (comment.hearted) {
                     Icon(Icons.Rounded.Favorite, stringResource(R.string.comments_hearted), tint = c.primary, modifier = Modifier.size(14.dp))
                 }
+                Spacer(Modifier.weight(1f))
+                Icon(
+                    Icons.Rounded.Flag,
+                    contentDescription = "コメントを通報",
+                    tint = c.onSurfaceVariant.copy(alpha = 0.55f),
+                    modifier = Modifier
+                        .size(16.dp)
+                        .pressable {
+                            ReportState.open(ReportTarget(ReportTargetType.Comment, comment.id, comment.text.take(40)))
+                        },
+                )
             }
             Spacer(Modifier.height(4.dp))
             Text(comment.text, fontSize = 14.sp, lineHeight = 20.sp)

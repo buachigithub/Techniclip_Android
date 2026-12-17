@@ -55,6 +55,9 @@ import androidx.compose.material.icons.outlined.ThumbDown
 import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Campaign
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.DownloadDone
+import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Edit
@@ -354,7 +357,7 @@ fun PlayerScreen(
                     }
             }
             if (layout == PlayerLayout.Phone) {
-                    val related = details?.related.orEmpty()
+                    val related = details?.related.orEmpty().filterNot(R18Setting::hides)
                     if (related.isNotEmpty()) {
                         item(key = "moreTitle") { SectionTitle(stringResource(R.string.player_more_videos)) }
                         items(related, key = { "rel-" + it.id }) { video ->
@@ -506,7 +509,7 @@ internal fun MoreVideosColumn(
     showTitle: Boolean = true,
 ) {
     val c = MaterialTheme.colorScheme
-    val related = state.details?.related.orEmpty()
+    val related = state.details?.related.orEmpty().filterNot(R18Setting::hides)
     val channel = state.current?.channel.orEmpty()
     val fromChannel = remember(related, channel) { related.filter { channel.isNotBlank() && it.channel == channel } }
     // 0 all, 1 from this channel, 2 the rest; back to all for each video.
@@ -782,6 +785,42 @@ private fun PlayerActions(state: PlayerState) {
                     state.actionMessage = "広告するにはログインが必要です"
                 } else if (item != null) {
                     advertOpen = true
+                }
+            }
+            ActionPill(
+                icon = Icons.Rounded.Flag,
+                label = null,
+                active = false,
+                flourish = null,
+                shape = RoundedCornerShape(22.dp),
+                description = "この動画を通報",
+                horizontalPadding = pillPad,
+            ) {
+                item?.let { ReportState.open(ReportTarget(ReportTargetType.Video, it.id, it.title)) }
+            }
+            val dlId = item?.id
+            val isDownloaded = dlId != null && OfflineDownloads.isDownloaded(dlId)
+            val dlProgress = dlId?.let { OfflineDownloads.progress[it] }
+            ActionPill(
+                icon = if (isDownloaded) Icons.Rounded.DownloadDone else Icons.Rounded.Download,
+                label = when {
+                    dlProgress != null -> "${(dlProgress * 100).toInt()}%"
+                    isDownloaded -> "保存済"
+                    else -> null
+                },
+                active = isDownloaded || dlProgress != null,
+                flourish = null,
+                shape = RoundedCornerShape(22.dp),
+                description = if (isDownloaded) "オフライン保存を削除" else "オフライン保存",
+                horizontalPadding = pillPad,
+            ) {
+                if (item != null) {
+                    if (isDownloaded) {
+                        OfflineDownloads.remove(item.id)
+                        state.actionMessage = "オフライン保存を削除しました"
+                    } else if (dlProgress == null) {
+                        OfflineDownloads.enqueue(item) { msg -> state.actionMessage = msg }
+                    }
                 }
             }
             if (state.captions.tracks.isNotEmpty()) {

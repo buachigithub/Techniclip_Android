@@ -86,8 +86,12 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SlowMotionVideo
 import androidx.compose.material.icons.rounded.Subscriptions
 import androidx.compose.material.icons.rounded.VideoLibrary
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -938,6 +942,36 @@ fun SkipiiApp() {
         optionsFor?.let { video -> VideoOptionsSheet(video, player, onDismiss = { optionsFor = null }) }
         // No taller than the comments panel opens (Derek): its top rests just under the video.
         player.playlistTarget?.let { video -> SaveToPlaylistSheet(player, video, maxHeight = maxHeight - panelRestTop(player)) }
+        ReportSheet(onMessage = { player.actionMessage = it })
+        QrScannerSheet(onMessage = { player.actionMessage = it })
+        player.pendingR18Video?.let { (r18Video, _) ->
+            AlertDialog(
+                onDismissRequest = { player.dismissPendingR18() },
+                title = { Text("R18素材を含む動画です", fontWeight = FontWeight.Bold) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("「${r18Video.title}」には18歳未満の視聴に適さない素材が含まれています。")
+                        Text(
+                            "18歳以上であり、視聴を続けますか？",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        onClick = { player.confirmPendingR18() },
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD32F2F), contentColor = Color.White),
+                    ) {
+                        Text("18歳以上です・視聴する")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { player.dismissPendingR18() }) {
+                        Text("キャンセル")
+                    }
+                },
+            )
+        }
         // Confirmations ("Added to queue") when the full player isn't showing its own.
         if (!showPlayer) {
             QueueMessage(player, Modifier.align(Alignment.BottomCenter).padding(bottom = stackBottom + NavHeight + (if (hasMini) MiniHeight + MiniGap else 0.dp) + 12.dp))

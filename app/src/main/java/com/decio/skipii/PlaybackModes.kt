@@ -109,6 +109,40 @@ object AudioOnly {
 }
 
 /**
+ * R18 content protection (TekuZone 1.0.3+):
+ * - Off (default): R18 videos are hidden from all feeds, search, channels, playlists and shorts.
+ * - On: R18 videos are shown with blurred thumbnails + R18 badge, and require an 18+ confirmation dialog before playback.
+ */
+object R18Setting {
+    private const val KEY = "show_r18"
+    private var prefs: SharedPreferences? = null
+
+    var enabled by mutableStateOf(false)
+        private set
+
+    private val confirmedIds = mutableSetOf<String>()
+
+    fun init(context: Context) {
+        prefs = context.getSharedPreferences("playback", Context.MODE_PRIVATE)
+        enabled = prefs?.getBoolean(KEY, false) == true
+    }
+
+    fun set(on: Boolean) {
+        enabled = on
+        if (!on) confirmedIds.clear()
+        prefs?.edit()?.putBoolean(KEY, on)?.apply()
+    }
+
+    fun hides(video: VideoItem): Boolean = video.isR18 && !enabled
+
+    fun isConfirmed(videoId: String): Boolean = videoId in confirmedIds
+
+    fun confirm(videoId: String) {
+        confirmedIds += videoId
+    }
+}
+
+/**
  * Where the open portrait player's controls live (Derek, 2026-10-31; a choice in the account sheet):
  * in the playback pill the tab bar turns into (PlayerBar.kt, the default since 0.5.34), or on the
  * video itself (VideoContent's overlay, its bottom edge a playback head with a knob to scrub). On the

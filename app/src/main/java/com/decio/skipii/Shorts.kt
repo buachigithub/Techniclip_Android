@@ -1595,6 +1595,12 @@ private fun ShortPage(shorts: ShortsState, page: Int, overlayBottom: Dp, barProg
     val knownAspect = shorts.aspects[item.id] ?: details?.aspect
     val aspect = (knownAspect ?: (9f / 16f)).takeIf { it.isFinite() && it > 0f }?.coerceIn(0.25f, 4f) ?: (9f / 16f)
     val onScreen = shorts.index == page
+    var r18Confirmed by remember(item.id) { mutableStateOf(!item.isR18 || R18Setting.isConfirmed(item.id)) }
+    LaunchedEffect(onScreen, r18Confirmed) {
+        if (onScreen && !r18Confirmed && !shorts.userPaused) {
+            shorts.togglePause()
+        }
+    }
     DisposableEffect(page) { onDispose { shorts.forgetPage(page) } }
     // Wide windows (Rail 3): the short as big as the window allows, never cropped — full height,
     // centred on a tablet, inside the left screen on a book foldable, or in the top half with a live
@@ -1824,6 +1830,36 @@ private fun ShortPage(shorts: ShortsState, page: Int, overlayBottom: Dp, barProg
                 },
         )
         when {
+            !r18Confirmed -> Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.92f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(
+                    Modifier.padding(horizontal = 32.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    R18Badge()
+                    Text("R18素材を含むショート動画です", color = Ink, fontWeight = FontWeight.Bold, fontSize = 17.sp, textAlign = TextAlign.Center)
+                    Text("18歳以上であり、視聴を続けますか？", color = Ink.copy(alpha = 0.8f), fontSize = 13.5.sp, textAlign = TextAlign.Center)
+                    Spacer(Modifier.height(4.dp))
+                    Box(
+                        Modifier
+                            .clip(CircleShape)
+                            .background(Color(0xFFD32F2F))
+                            .pressable {
+                                R18Setting.confirm(item.id)
+                                r18Confirmed = true
+                                if (onScreen && shorts.userPaused) shorts.togglePause()
+                            }
+                            .padding(horizontal = 24.dp, vertical = 12.dp),
+                    ) {
+                        Text("18歳以上です・視聴する", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    }
+                }
+            }
             failure != null -> Column(Modifier.align(Alignment.Center).padding(horizontal = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(stringResource(R.string.shorts_cant_play_title), color = Ink, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                 Spacer(Modifier.height(6.dp))

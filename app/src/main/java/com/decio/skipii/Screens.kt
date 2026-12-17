@@ -1,5 +1,11 @@
 package com.decio.skipii
 
+import coil.compose.AsyncImage
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DownloadDone
+import androidx.compose.material.icons.rounded.QrCodeScanner
+import androidx.compose.ui.layout.ContentScale
+
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -573,6 +579,54 @@ fun LibraryScreen(
         // Resolved here: the list's builder below isn't composable.
         val likedVideos = stringResource(R.string.ui_liked_videos)
         LazyColumn(state = rememberScrollToTop(scrollToTop), contentPadding = contentPadding.withTop(top)) {
+            // Offline downloads are always available even when signed out / offline
+            val offlineItems = OfflineDownloads.videoItems().filterNot(R18Setting::hides)
+            if (offlineItems.isNotEmpty() || OfflineDownloads.progress.isNotEmpty()) {
+                item(key = "offlineTitle") { SectionTitle("オフライン保存（${offlineItems.size}件）") }
+                item(key = "offlineRow") {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        items(offlineItems, key = { "dl-" + it.id }) { video ->
+                            val entry = OfflineDownloads.entries.firstOrNull { it.id == video.id }
+                            Column(
+                                Modifier
+                                    .width(164.dp)
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                                    .pressable(pressedScale = 0.97f) { onOpen(video) }
+                                    .padding(6.dp),
+                            ) {
+                                Box {
+                                    Thumbnail(video.thumbnail, Modifier.fillMaxWidth().aspectRatio(16f / 9f), radius = 13, blurred = video.isR18)
+                                    if (video.isR18) R18Badge(Modifier.align(Alignment.TopStart).padding(5.dp), small = true)
+                                    DurationPill(video.durationSec, Modifier.align(Alignment.BottomEnd).padding(5.dp), small = true)
+                                }
+                                Spacer(Modifier.height(6.dp))
+                                Text(video.title, fontWeight = FontWeight.Bold, fontSize = 12.5.sp, lineHeight = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Row(
+                                    Modifier.fillMaxWidth().padding(top = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(
+                                        entry?.let { OfflineDownloads.formatBytes(it.sizeBytes) } ?: "保存済",
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontSize = 11.sp,
+                                    )
+                                    Icon(
+                                        Icons.Rounded.DeleteOutline,
+                                        contentDescription = "オフライン保存を削除",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(16.dp).pressable { OfflineDownloads.remove(video.id) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             if (!signedIn) {
                 item {
                     EmptyState(
@@ -583,6 +637,33 @@ fun LibraryScreen(
                     )
                 }
                 return@LazyColumn
+            }
+            // QR Code Scanner quick card (ポイント受け取り・イベントログイン対応)
+            item(key = "qrScannerCard") {
+                val c = MaterialTheme.colorScheme
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(c.primaryContainer)
+                        .pressable(pressedScale = 0.98f) { QrScannerState.show() }
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        Modifier.size(42.dp).clip(CircleShape).background(c.primary),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Rounded.QrCodeScanner, null, tint = c.onPrimary, modifier = Modifier.size(22.dp))
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("QRコード読み取り", color = c.onPrimaryContainer, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
+                        Text("エンカポイント付与・イベントログイン対応", color = c.onPrimaryContainer.copy(alpha = 0.8f), fontSize = 12.sp)
+                    }
+                    Icon(Icons.Rounded.ChevronRight, null, tint = c.onPrimaryContainer, modifier = Modifier.size(22.dp))
+                }
             }
             val profile = Account.profile
             val handle = profile?.handle?.removePrefix("@")?.takeIf { it.isNotBlank() }
@@ -630,7 +711,7 @@ fun LibraryScreen(
             }
             item(key = "historyTitle") { SectionTitle(stringResource(R.string.ui_history)) }
             item(key = "history") {
-                val history = lib.history.videos
+                val history = lib.history.videos.filterNot(R18Setting::hides)
                 when {
                     history.isNotEmpty() -> LazyRow(
                         contentPadding = PaddingValues(horizontal = 16.dp),
@@ -680,7 +761,8 @@ private fun HistoryCard(video: VideoItem, onClick: () -> Unit) {
     val menu = LocalVideoMenu.current
     Column(Modifier.width(168.dp).prefetchOnPress(video.id).pressable(pressedScale = 0.97f, onLongClick = { menu(video) }, onClick = onClick)) {
         Box {
-            Thumbnail(video.thumbnail, Modifier.fillMaxWidth().aspectRatio(16f / 9f), radius = 20)
+            Thumbnail(video.thumbnail, Modifier.fillMaxWidth().aspectRatio(16f / 9f), radius = 20, blurred = video.isR18)
+            if (video.isR18) R18Badge(Modifier.align(Alignment.TopStart).padding(6.dp), small = true)
             DurationPill(video.durationSec, Modifier.align(Alignment.BottomEnd).padding(6.dp), small = true)
         }
         Spacer(Modifier.height(7.dp))
@@ -766,10 +848,18 @@ private fun TextLink(text: String, onClick: () -> Unit) {
 
 // ── Search ─────────────────────────────────────────────────────────────────────
 
+enum class SearchField(val apiValue: String?, val label: String, val hint: String) {
+    All(null, "すべて", "動画・曲・素材・タグを検索"),
+    Arrange("曲", "アレンジ曲", "原曲・アレンジ曲名で検索（例: RED ZONE）"),
+    Material("素材", "素材・キャラ", "素材・キャラ名で検索（別名も自動展開）"),
+    Tag("タグ", "タグ", "タグ名で検索"),
+}
+
 /** Lives above the tab switcher so results survive switching tabs. */
 @Stable
 class SearchState(private val scope: CoroutineScope) {
     var query by mutableStateOf("")
+    var field by mutableStateOf(SearchField.All)
     var submitted by mutableStateOf("")
         private set
     var results by mutableStateOf<List<VideoItem>>(emptyList())
@@ -782,16 +872,31 @@ class SearchState(private val scope: CoroutineScope) {
         private set
     private var job: Job? = null
 
+    fun selectField(next: SearchField) {
+        if (field == next) return
+        field = next
+        if (query.trim().isNotEmpty()) submit()
+    }
+
     fun submit() {
-        val q = query.trim()
+        var q = query.trim()
         if (q.isEmpty()) return
-        SearchHistory.add(q)
-        submitted = q
+        // Sync field chip if a prefix (曲:/素材:/タグ:) was passed from a player chip
+        val effectiveField = when {
+            q.startsWith("曲:") -> { q = q.removePrefix("曲:").trim(); field = SearchField.Arrange; query = q; SearchField.Arrange }
+            q.startsWith("素材:") -> { q = q.removePrefix("素材:").trim(); field = SearchField.Material; query = q; SearchField.Material }
+            q.startsWith("タグ:") -> { q = q.removePrefix("タグ:").trim(); field = SearchField.Tag; query = q; SearchField.Tag }
+            else -> field
+        }
+        if (q.isEmpty()) return
+        val historyEntry = effectiveField.apiValue?.let { "$it:$q" } ?: q
+        SearchHistory.add(historyEntry)
+        submitted = historyEntry
         loading = true
         error = null
         job?.cancel()
         job = scope.launch {
-            runCatching { YouTube.search(q) }
+            runCatching { YouTube.search(q, field = effectiveField.apiValue) }
                 .onSuccess { results = it; generation++ }
                 .onFailure { error = YouTube.friendlyError(it) }
             loading = false
@@ -850,7 +955,7 @@ fun SearchScreen(state: SearchState, contentPadding: PaddingValues, onOpen: (Vid
             Spacer(Modifier.width(12.dp))
             Box(Modifier.weight(1f)) {
                 if (state.query.isEmpty()) {
-                    Text(stringResource(R.string.ui_search_hint), color = c.onSurfaceVariant, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    Text(state.field.hint, color = c.onSurfaceVariant, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 BasicTextField(
                     value = state.query,
@@ -874,6 +979,103 @@ fun SearchScreen(state: SearchState, contentPadding: PaddingValues, onOpen: (Vid
                     modifier = Modifier.size(44.dp).pressable { state.query = "" },
                     contentAlignment = Alignment.Center,
                 ) { Icon(Icons.Rounded.Close, stringResource(R.string.ui_clear_search), tint = c.onSurfaceVariant) }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        // Filter chips: すべて / アレンジ曲 / 素材・キャラ / タグ
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SearchField.entries.forEach { f ->
+                val selected = state.field == f
+                Box(
+                    Modifier
+                        .clip(CircleShape)
+                        .background(if (selected) c.primary else c.surfaceContainerHigh)
+                        .pressable(pressedScale = 0.95f) {
+                            if (f == SearchField.Material) CharacterImages.ensureLoaded()
+                            state.selectField(f)
+                        }
+                        .padding(horizontal = 14.dp, vertical = 7.dp),
+                ) {
+                    Text(
+                        f.label,
+                        color = if (selected) c.onPrimary else c.onSurface,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.5.sp,
+                    )
+                }
+            }
+        }
+        // Quick-pick character / arrange suggestions when that filter is active
+        if (state.field == SearchField.Material) {
+            LaunchedEffect(Unit) { CharacterImages.ensureLoaded() }
+            val chars = CharacterImages.names.take(18)
+            if (chars.isNotEmpty()) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(start = 16.dp, end = 16.dp, top = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    chars.forEach { chName ->
+                        val imgUrl = CharacterImages.urlFor(chName)
+                        Row(
+                            Modifier
+                                .clip(CircleShape)
+                                .background(c.secondaryContainer.copy(alpha = 0.72f))
+                                .pressable(pressedScale = 0.95f) {
+                                    state.query = chName
+                                    submit()
+                                }
+                                .padding(start = if (imgUrl != null) 4.dp else 11.dp, end = 11.dp, top = 4.dp, bottom = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            if (imgUrl != null) {
+                                AsyncImage(
+                                    model = imgUrl,
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.size(22.dp).clip(CircleShape),
+                                )
+                            }
+                            Text(chName, color = c.onSecondaryContainer, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
+        } else if (state.field == SearchField.Arrange) {
+            val quickArranges = listOf("RED ZONE", "SCARLET ZONE", "BLUE ZONE", "GREEN ZONE", "GOLD ZONE", "WHITE ZONE", "BLACK ZONE")
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(start = 16.dp, end = 16.dp, top = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                quickArranges.forEach { arr ->
+                    Box(
+                        Modifier
+                            .clip(CircleShape)
+                            .background(c.tertiaryContainer.copy(alpha = 0.72f))
+                            .pressable(pressedScale = 0.95f) {
+                                state.query = arr
+                                submit()
+                            }
+                            .padding(horizontal = 11.dp, vertical = 5.dp),
+                    ) {
+                        Text(arr, color = c.onTertiaryContainer, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
             }
         }
         Spacer(Modifier.height(8.dp))

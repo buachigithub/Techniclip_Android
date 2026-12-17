@@ -20,6 +20,8 @@ class SkipiiApplication : Application(), ImageLoaderFactory {
         QualityPreference.init(this)
         PlaybackSpeed.init(this)
         AudioOnly.init(this)
+        R18Setting.init(this)
+        OfflineDownloads.init(this)
         PlayerControls.init(this)
         FullscreenZoom.init(this)
         FullscreenSwipes.init(this)

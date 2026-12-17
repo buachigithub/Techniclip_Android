@@ -545,6 +545,12 @@ internal class YouTubeMediaSourceFactory(context: Context) : MediaSource.Factory
 
     override fun createMediaSource(mediaItem: MediaItem): MediaSource {
         val id = mediaItem.mediaId.ifBlank { null }
+        val localFile = id?.let { OfflineDownloads.localFile(it) }
+        if (localFile != null && localFile.exists()) {
+            val localItem = mediaItem.buildUpon().setUri(Uri.fromFile(localFile)).build()
+            Log.i("Skipii", "media source $id: OFFLINE ${localFile.absolutePath}")
+            return fallback.createMediaSource(localItem)
+        }
         val record = id?.let { StreamCache.get(it) ?: runCatching { StreamCache.getOrLoad(it) }.getOrNull() }
         val streamUrl = record?.streamUrl?.takeIf { it.isNotBlank() }
         val resolvedItem = if (streamUrl != null) {

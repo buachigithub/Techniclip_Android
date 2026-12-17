@@ -6,6 +6,7 @@ import android.os.Handler
 import android.os.Looper
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -68,6 +69,7 @@ data class VideoItem(
     val views: Long,
     val uploaded: String?,
     val feedback: CardFeedback? = null,
+    val isR18: Boolean = false,
 )
 
 @Immutable
@@ -174,6 +176,7 @@ class TekuVideoRecord(
     val details: VideoDetails,
     val comments: List<Comment>,
     val subscribed: Boolean?,
+    val directFileUrl: String? = null,
 )
 
 /** Lazily resolves and caches user avatars and display names from `/api/user/{username}` for feeds that only return usernames. */
@@ -255,19 +258,28 @@ object CharacterImages {
                     }
                     val html = res.body?.string().orEmpty()
                     val found = HashMap<String, String>()
+                    val displayNames = ArrayList<String>()
                     val cardRe = Regex(
                         """<a[^>]*class="[^"]*chara-card[^"]*"[^>]*data-name="([^"]*)"[^>]*data-aliases="([^"]*)"[\s\S]*?<div class="chara-list-thumb">[\s\S]*?<img\s+src="([^"]+)"""",
                         RegexOption.IGNORE_CASE,
                     )
                     cardRe.findAll(html).forEach { m ->
-                        val name = m.groupValues[1].trim().lowercase()
+                        val rawName = m.groupValues[1].trim()
+                        val name = rawName.lowercase()
                         val aliases = m.groupValues[2].split(',').map { it.trim().lowercase() }.filter { it.isNotEmpty() }
                         val imgUrl = TekuZone.absUrl(m.groupValues[3].trim()) ?: return@forEach
-                        if (name.isNotEmpty()) found[name] = imgUrl
+                        if (name.isNotEmpty()) {
+                            found[name] = imgUrl
+                            if (rawName !in displayNames) displayNames += rawName
+                        }
                         aliases.forEach { alias -> found[alias] = imgUrl }
                     }
                     if (found.isNotEmpty()) {
-                        mainHandler.post { images.putAll(found) }
+                        mainHandler.post {
+                            images.putAll(found)
+                            names.clear()
+                            names.addAll(displayNames)
+                        }
                     }
                 }
             }.onFailure {
@@ -275,6 +287,8 @@ object CharacterImages {
             }
         }
     }
+
+    val names = mutableStateListOf<String>()
 
     fun urlFor(characterName: String): String? = images[characterName.trim().lowercase()]
 }
@@ -284,10 +298,11 @@ object YouTube {
 
     fun watchUrl(id: String) = "${TekuZone.BASE_URL}/video/$id"
 
-    suspend fun search(query: String): List<VideoItem> = withContext(Dispatchers.IO) {
+    suspend fun search(query: String, field: String? = null): List<VideoItem> = withContext(Dispatchers.IO) {
         val encoded = URLEncoder.encode(query, "UTF-8")
+        val fieldParam = field?.takeIf { it.isNotBlank() }?.let { "&field=${URLEncoder.encode(it, "UTF-8")}" }.orEmpty()
         val req = Request.Builder()
-            .url("${TekuZone.BASE_URL}/api/search?q=$encoded&limit=100")
+            .url("${TekuZone.BASE_URL}/api/search?q=$encoded$fieldParam&limit=100")
             .get()
             .build()
         Net.client.newCall(req).execute().use { res ->
@@ -371,6 +386,7 @@ object YouTube {
             durationSec = o.optLong("duration", 0L),
             views = views,
             uploaded = uploaded,
+            isR18 = o.optBoolean("is_r18", false),
         )
     }
 
@@ -428,7 +444,10 @@ object StreamCache {
     fun getOrLoad(id: String): TekuVideoRecord {
         entries[id]?.takeIf { it.fresh }?.let { return it.record }
         val mine = FutureTask {
-            fetchRecord(id).also { record ->
+            val fetched = runCatching { fetchRecord(id) }.getOrElse { err ->
+                OfflineDownloads.cachedRecord(id) ?: throw err
+            }
+            fetched.also { record ->
                 entries[id] = Entry(record, System.currentTimeMillis())
                 Net.noteMediaHost(record.streamUrl)
             }
@@ -475,7 +494,8 @@ object StreamCache {
         val isHls = o.optBoolean("is_hls", false) && o.optString("hls_path").isNotBlank()
         val hlsPath = o.optString("hls_path")
         val filePath = o.optString("file_path").ifBlank { "/uploads/$id.mp4" }
-        val streamUrl = TekuZone.absUrl(if (isHls) hlsPath else filePath) ?: "${TekuZone.BASE_URL}/uploads/$id.mp4"
+        val directFileUrl = TekuZone.absUrl(filePath) ?: "${TekuZone.BASE_URL}/uploads/$id.mp4"
+        val streamUrl = TekuZone.absUrl(if (isHls) hlsPath else filePath) ?: directFileUrl
         val thumbUrl = TekuZone.absUrl(o.optString("thumbnail_path").ifBlank { "/thumbnails/$id.jpg" })
 
         val ratingsObj = o.optJSONObject("ratings")
@@ -566,6 +586,7 @@ object StreamCache {
             durationSec = o.optLong("duration", 0L),
             views = o.optLong("views", 0L),
             uploaded = YouTube.parseUploadedRelative(o.optString("upload_time")) ?: o.optString("upload_time_formatted").ifBlank { null },
+            isR18 = o.optBoolean("is_r18", false),
         )
 
         val details = VideoDetails(
@@ -602,6 +623,7 @@ object StreamCache {
             details = details,
             comments = comments,
             subscribed = isFollowing,
+            directFileUrl = directFileUrl,
         )
     }
 

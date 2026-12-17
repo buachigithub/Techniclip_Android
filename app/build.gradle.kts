@@ -21,8 +21,8 @@ android {
         applicationId = "com.techniclip.zone.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1002
-        versionName = "1.0.2"
+        versionCode = 1003
+        versionName = "1.0.3"
     }
 
     signingConfigs {
@@ -110,6 +110,8 @@ dependencies {
     implementation("com.google.guava:guava:33.3.1-android")
     // Captions translated on the phone (YouTube refuses its own auto-translate): a model per language, downloaded on first use.
     implementation("com.google.mlkit:translate:17.0.3")
+    // QR Code scanner (Play Services native scanner; zero CAMERA permission needed).
+    implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
     // The bell's new-video check runs every 15 minutes with no window open (NewVideos).
     implementation("androidx.work:work-runtime-ktx:2.10.0")
     // Foldables: where the fold runs and whether the phone is half open (Adaptive.kt).

@@ -152,7 +152,26 @@ class PlayerState(private val scope: CoroutineScope) {
     var queue by mutableStateOf<List<VideoItem>>(emptyList())
         private set
 
+    /** Pending R18 video awaiting 18+ confirmation dialog before opening. */
+    var pendingR18Video by mutableStateOf<Pair<VideoItem, Boolean>?>(null)
+        private set
+
+    fun confirmPendingR18() {
+        val (item, expand) = pendingR18Video ?: return
+        pendingR18Video = null
+        R18Setting.confirm(item.id)
+        open(item, expand)
+    }
+
+    fun dismissPendingR18() {
+        pendingR18Video = null
+    }
+
     fun open(item: VideoItem, expand: Boolean = true) {
+        if (item.isR18 && !R18Setting.isConfirmed(item.id)) {
+            pendingR18Video = item to expand
+            return
+        }
         if (expand) expanded = true
         if (current?.id == item.id && error == null) return
         known[item.id] = item

@@ -649,6 +649,7 @@ object InnerTube {
             durationSec = o.optLong("duration", 0L),
             views = views,
             uploaded = YouTube.parseUploadedRelative(o.optString("upload_time")),
+            isR18 = o.optBoolean("is_r18", false),
         )
     }
 
@@ -918,7 +919,9 @@ object InnerTube {
             val id = o.optString("video_id").ifBlank { o.optString("id") }.ifBlank { continue }
             val record = StreamCache.parseRecordFromVideoApi(id, o)
             StreamCache.put(record)
-            videos += record.details.item
+            if (!R18Setting.hides(record.details.item)) {
+                videos += record.details.item
+            }
             ids += id
         }
         val nextExclude = if (ids.isEmpty()) null else listOfNotNull(token, ids.joinToString(",")).joinToString(",")

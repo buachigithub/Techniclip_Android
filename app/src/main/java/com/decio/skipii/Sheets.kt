@@ -85,6 +85,9 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.LibraryAdd
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.LaunchedEffect
@@ -118,7 +121,7 @@ fun VideoOptionsSheet(video: VideoItem, player: PlayerState, onDismiss: () -> Un
         containerColor = c.surfaceContainerLow,
     ) {
         Row(Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Thumbnail(video.thumbnail, Modifier.width(112.dp).aspectRatio(16f / 9f), radius = 14)
+            Thumbnail(video.thumbnail, Modifier.width(112.dp).aspectRatio(16f / 9f), radius = 14, blurred = video.isR18)
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text(video.title, fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -133,6 +136,23 @@ fun VideoOptionsSheet(video: VideoItem, player: PlayerState, onDismiss: () -> Un
         OptionRow(Icons.Rounded.Share, stringResource(R.string.ui_share)) {
             shareLink(context, "${TekuZone.BASE_URL}/video/${video.id}", video.title)
             onDismiss()
+        }
+        val alreadyOffline = OfflineDownloads.isDownloaded(video.id)
+        OptionRow(
+            if (alreadyOffline) Icons.Rounded.DeleteOutline else Icons.Rounded.Download,
+            if (alreadyOffline) "オフライン保存を削除" else "オフライン保存",
+        ) {
+            if (alreadyOffline) {
+                OfflineDownloads.remove(video.id)
+                player.actionMessage = "オフライン保存を削除しました"
+            } else {
+                OfflineDownloads.enqueue(video) { msg -> player.actionMessage = msg }
+            }
+            onDismiss()
+        }
+        OptionRow(Icons.Rounded.Flag, "この動画を通報") {
+            onDismiss()
+            ReportState.open(ReportTarget(ReportTargetType.Video, video.id, video.title))
         }
         // Only cards from the account's own feeds carry these (#16).
         video.feedback?.notInterested?.let {

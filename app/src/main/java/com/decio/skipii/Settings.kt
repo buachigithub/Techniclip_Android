@@ -93,6 +93,7 @@ import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.SystemUpdateAlt
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.ZoomOutMap
 import androidx.compose.material.icons.rounded.BrightnessMedium
 import androidx.compose.material.icons.rounded.Add
@@ -1020,6 +1021,7 @@ private fun entries(): List<Entry> = buildList {
     add(Entry(pb, "swipe_volume", str(R.string.settings_swipe_volume_title), listOf(str(R.string.settings_swipe_volume_line), str(R.string.settings_swipe_words))))
     add(Entry(pb, "audio", str(R.string.bar_audio_only), listOf(str(R.string.settings_audio_only_line))))
     add(Entry(pb, "live", str(R.string.settings_live_title), listOf(str(R.string.settings_live_line), str(R.string.settings_live_words))))
+    add(Entry(pb, "r18", "R18素材の表示", listOf("R18", "NSFW", "年齢制限", "センシティブ", "ぼかし")))
     val cc = SettingsPage.Captions
     add(Entry(cc, "show", str(R.string.captions_show), listOf(str(R.string.captions_show_never), str(R.string.captions_show_always))))
     add(Entry(cc, "look", str(R.string.captions_look), CaptionSettings.Look.entries.map { str(it.labelRes) }))
@@ -1388,6 +1390,18 @@ private fun PlaybackPage(player: PlayerState) {
                 icon = Icons.AutoMirrored.Rounded.VolumeUp,
             ) { FullscreenSwipes.turnVolume(it) }
         }
+    }
+    Spacer(Modifier.height(14.dp))
+    // Content safety (R18).
+    Joined(1) { _, shape ->
+        SwitchSetting(
+            "r18", shape,
+            "R18素材の表示",
+            if (R18Setting.enabled) "R18動画をサムネイルぼかし付きで表示します（再生前に18歳確認を表示）"
+            else "R18動画を一覧・検索・ショートから非表示にします",
+            R18Setting.enabled,
+            icon = Icons.Rounded.Warning,
+        ) { R18Setting.set(it) }
     }
     Spacer(Modifier.height(14.dp))
     // Off screen.

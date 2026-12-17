@@ -1,8 +1,10 @@
 package com.decio.skipii
 
 import java.util.Locale
+import android.os.Build
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -237,15 +239,42 @@ val LocalVideoMenu = staticCompositionLocalOf<(VideoItem) -> Unit> { {} }
 val LocalTagSearch = staticCompositionLocalOf<(String) -> Unit> { {} }
 
 @Composable
-fun Thumbnail(url: String?, modifier: Modifier = Modifier, radius: Int = 22) {
-    AsyncImage(
-        model = url,
-        contentDescription = null,
-        contentScale = ContentScale.Crop,
+fun Thumbnail(url: String?, modifier: Modifier = Modifier, radius: Int = 22, blurred: Boolean = false) {
+    val shape = RoundedCornerShape(radius.dp)
+    Box(modifier = modifier.clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
+        AsyncImage(
+            model = url,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .matchParentSize()
+                .then(if (blurred && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Modifier.blur(20.dp) else Modifier),
+        )
+        if (blurred) {
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .background(Color.Black.copy(alpha = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) 0.42f else 0.78f)),
+            )
+        }
+    }
+}
+
+@Composable
+fun R18Badge(modifier: Modifier = Modifier, small: Boolean = false) {
+    Box(
         modifier = modifier
-            .clip(RoundedCornerShape(radius.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-    )
+            .clip(CircleShape)
+            .background(Color(0xFFD32F2F))
+            .padding(horizontal = if (small) 6.dp else 9.dp, vertical = if (small) 2.dp else 4.dp),
+    ) {
+        Text(
+            "R18",
+            color = Color.White,
+            fontSize = if (small) 10.sp else 11.sp,
+            fontWeight = FontWeight.ExtraBold,
+        )
+    }
 }
 
 @Composable
@@ -328,7 +357,8 @@ fun VideoCard(video: VideoItem, onClick: () -> Unit, modifier: Modifier = Modifi
             .padding(5.dp),
     ) {
         Box {
-            Thumbnail(video.thumbnail, Modifier.fillMaxWidth().aspectRatio(16f / 9f), radius = 23)
+            Thumbnail(video.thumbnail, Modifier.fillMaxWidth().aspectRatio(16f / 9f), radius = 23, blurred = video.isR18)
+            if (video.isR18) R18Badge(Modifier.align(Alignment.TopStart).padding(10.dp))
             DurationPill(video.durationSec, Modifier.align(Alignment.BottomEnd).padding(10.dp))
             ResumeBar(video.id, Modifier.align(Alignment.BottomStart))
         }
@@ -409,7 +439,8 @@ fun VideoRow(video: VideoItem, onClick: () -> Unit, trailing: (@Composable () ->
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.width(140.dp)) {
-            Thumbnail(video.thumbnail, Modifier.fillMaxWidth().aspectRatio(16f / 9f), radius = 16)
+            Thumbnail(video.thumbnail, Modifier.fillMaxWidth().aspectRatio(16f / 9f), radius = 16, blurred = video.isR18)
+            if (video.isR18) R18Badge(Modifier.align(Alignment.TopStart).padding(6.dp), small = true)
             DurationPill(video.durationSec, Modifier.align(Alignment.BottomEnd).padding(6.dp), small = true)
         }
         Spacer(Modifier.width(12.dp))

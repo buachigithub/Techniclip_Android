@@ -32,7 +32,8 @@ object TekuZone {
 
 /** One HTTP client for the whole app: API requests, Coil images and media playback share it. */
 object Net {
-    const val USER_AGENT = "Mozilla/5.0 (Linux; Android 15; Pixel) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Mobile Safari/537.36 TekuZoneApp/1.0"
+    val USER_AGENT: String
+        get() = "Mozilla/5.0 (Linux; Android 15; Pixel) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Mobile Safari/537.36 TekuZoneApp/${BuildConfig.VERSION_NAME}"
 
     val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
@@ -45,10 +46,15 @@ object Net {
                 if (req.header("User-Agent") == null) {
                     builder.header("User-Agent", USER_AGENT)
                 }
-                if (req.url.host.endsWith("techniclip.com") && req.header("Cookie") == null) {
-                    val cookie = Account.cookieHeader()
-                    if (cookie.isNotBlank()) {
-                        builder.header("Cookie", cookie)
+                if (req.url.host.endsWith("techniclip.com")) {
+                    if (req.header("X-TekuZone-Version") == null) {
+                        builder.header("X-TekuZone-Version", BuildConfig.VERSION_NAME)
+                    }
+                    if (req.header("Cookie") == null) {
+                        val cookie = Account.cookieHeader()
+                        if (cookie.isNotBlank()) {
+                            builder.header("Cookie", cookie)
+                        }
                     }
                 }
                 val response = chain.proceed(builder.build())

@@ -340,7 +340,7 @@ fun LazyListScope.videoCards(
     /** Given to the first card, so a TV remote can be put there (fresh search results). */
     firstFocus: FocusRequester? = null,
 ) {
-    val videos = videos.filterNot(Dismissed::hides)
+    val videos = videos.filterNot { Dismissed.hides(it) || R18Setting.hides(it) }
     fun Modifier.first(video: VideoItem) = if (firstFocus != null && video === videos.firstOrNull()) focusRequester(firstFocus) else this
     if (columns <= 1) {
         items(videos, key = { it.id }) { video -> VideoCard(video, onClick = { onOpen(video) }, modifier = Modifier.first(video)) }
