@@ -54,6 +54,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -827,73 +829,77 @@ fun LibraryScreen(
                 }
                 return@LazyColumn
             }
-            // QR Code Scanner quick card (ポイント受け取り・イベントログイン対応)
-            item(key = "qrScannerCard") {
+            val profile = Account.profile
+            val handle = profile?.handle?.removePrefix("@")?.takeIf { it.isNotBlank() }
+            item(key = "myChannel") {
+                val openChannel = LocalChannelOpener.current
+                val context = LocalContext.current
                 val c = MaterialTheme.colorScheme
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp)
-                        .clip(RoundedCornerShape(22.dp))
-                        .background(c.primaryContainer)
-                        .pressable(pressedScale = 0.98f) { QrScannerState.show() }
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                        .height(IntrinsicSize.Min),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(
-                        Modifier.size(42.dp).clip(CircleShape).background(c.primary),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(Icons.Rounded.QrCodeScanner, null, tint = c.onPrimary, modifier = Modifier.size(22.dp))
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("QRコード読み取り", color = c.onPrimaryContainer, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
-                        Text("エンカポイント付与・イベントログイン対応", color = c.onPrimaryContainer.copy(alpha = 0.8f), fontSize = 12.sp)
-                    }
-                    Icon(Icons.Rounded.ChevronRight, null, tint = c.onPrimaryContainer, modifier = Modifier.size(22.dp))
-                }
-            }
-            val profile = Account.profile
-            val handle = profile?.handle?.removePrefix("@")?.takeIf { it.isNotBlank() }
-            if (profile != null && handle != null) {
-                item(key = "myChannel") {
-                    val openChannel = LocalChannelOpener.current
-                    val c = MaterialTheme.colorScheme
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 10.dp)
-                            .clip(RoundedCornerShape(22.dp))
-                            .background(c.surfaceContainerHigh)
-                            .pressable(pressedScale = 0.98f) {
-                                openChannel("${TekuZone.BASE_URL}/user/$handle")
+                    if (profile != null && handle != null) {
+                        Row(
+                            Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .clip(RoundedCornerShape(22.dp))
+                                .background(c.surfaceContainerHigh)
+                                .pressable(pressedScale = 0.98f) {
+                                    openChannel("${TekuZone.BASE_URL}/user/$handle")
+                                }
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            ChannelAvatar(profile.avatar, profile.name, size = 46)
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    profile.name,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 15.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    "自分のチャンネルを開く（@$handle）",
+                                    color = c.onSurfaceVariant,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                             }
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        ChannelAvatar(profile.avatar, profile.name, size = 46)
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                profile.name,
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 15.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                "自分のチャンネルを開く（@$handle）",
-                                color = c.onSurfaceVariant,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
+                            Icon(
+                                Icons.Rounded.ChevronRight,
+                                contentDescription = "自分のチャンネルへ",
+                                tint = c.onSurfaceVariant,
+                                modifier = Modifier.size(22.dp),
                             )
                         }
+                    }
+                    Box(
+                        Modifier
+                            .fillMaxHeight()
+                            .heightIn(min = 68.dp)
+                            .width(72.dp)
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(c.surfaceContainerHigh)
+                            .pressable(pressedScale = 0.94f) {
+                                QrScannerState.startScan(context)
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
                         Icon(
-                            Icons.Rounded.ChevronRight,
-                            contentDescription = "自分のチャンネルへ",
-                            tint = c.onSurfaceVariant,
-                            modifier = Modifier.size(22.dp),
+                            Icons.Rounded.QrCodeScanner,
+                            contentDescription = "QRコード読み取り",
+                            tint = c.onSurface,
+                            modifier = Modifier.size(26.dp),
                         )
                     }
                 }

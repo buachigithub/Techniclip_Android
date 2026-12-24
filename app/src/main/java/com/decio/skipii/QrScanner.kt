@@ -1,5 +1,6 @@
 package com.decio.skipii
 
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
@@ -99,24 +100,50 @@ object QrScannerState {
         private set
     var pendingCode by mutableStateOf<String?>(null)
         internal set
+    var initialError by mutableStateOf<String?>(null)
+        internal set
 
     /** Extension point for future local/event-login QR schemes. */
     val customHandlers = mutableListOf<QrCustomHandler>()
 
     fun show() {
         pendingCode = null
+        initialError = null
         open = true
     }
 
     fun showWithCode(code: String) {
         val trimmed = code.trim()
         pendingCode = trimmed.ifBlank { null }
+        initialError = null
         open = true
+    }
+
+    /** Launch the native Play Services QR camera scanner immediately without an intermediate sheet. */
+    fun startScan(context: Context) {
+        val options = GmsBarcodeScannerOptions.Builder()
+            .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
+            .enableAutoZoom()
+            .build()
+        GmsBarcodeScanning.getClient(context, options)
+            .startScan()
+            .addOnSuccessListener { barcode ->
+                val raw = barcode.rawValue?.trim().orEmpty()
+                if (raw.isNotEmpty()) {
+                    showWithCode(raw)
+                }
+            }
+            .addOnFailureListener { e ->
+                initialError = "カメラを起動できませんでした: ${e.message.orEmpty()}"
+                pendingCode = null
+                open = true
+            }
     }
 
     fun dismiss() {
         open = false
         pendingCode = null
+        initialError = null
     }
 }
 
@@ -219,6 +246,12 @@ fun QrScannerSheet(onMessage: (String) -> Unit) {
         loadPreview(incoming)
     }
 
+    androidx.compose.runtime.LaunchedEffect(QrScannerState.initialError) {
+        val msg = QrScannerState.initialError ?: return@LaunchedEffect
+        QrScannerState.initialError = null
+        error = msg
+    }
+
     fun executeScan(code: String) {
         busy = true
         error = null
@@ -270,90 +303,20 @@ fun QrScannerSheet(onMessage: (String) -> Unit) {
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
+                .padding(bottom = 16.dp)
                 .navigationBarsPadding(),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Box(
-                    Modifier.size(42.dp).clip(CircleShape).background(c.primaryContainer),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(Icons.Rounded.QrCodeScanner, null, tint = c.onPrimaryContainer, modifier = Modifier.size(22.dp))
-                }
-                Column(Modifier.weight(1f)) {
-                    Text("QRコード読み取り", fontWeight = FontWeight.ExtraBold, fontSize = 18.sp)
-                    Text(
-                        "エンカポイント受け取り・イベントログイン対応",
-                        color = c.onSurfaceVariant,
-                        fontSize = 12.5.sp,
-                    )
-                }
-            }
-
             if (!Account.signedIn) {
                 Text(
-                    "QRコードの読み取り・実行には、てくぞねアカウントでのログインが必要です。",
+                    "ログインが必要です。",
                     color = c.error,
                     fontSize = 13.5.sp,
                 )
             }
 
-            // Primary Camera QR Scan button
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(c.primary)
-                    .pressable(enabled = !busy) { launchCameraScanner() }
-                    .padding(vertical = 15.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(Icons.Rounded.QrCodeScanner, null, tint = c.onPrimary, modifier = Modifier.size(20.dp))
-                    Text("カメラでQRコードをスキャン", color = c.onPrimary, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
-                }
-            }
-
-            // Manual short-code / URL input
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(c.surfaceContainerHigh)
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                ) {
-                    if (manualCode.isEmpty()) {
-                        Text("コード手入力（例: ABCD-2345）", color = c.onSurfaceVariant.copy(alpha = 0.7f), fontSize = 13.5.sp)
-                    }
-                    BasicTextField(
-                        value = manualCode,
-                        onValueChange = { manualCode = it },
-                        singleLine = true,
-                        textStyle = TextStyle(color = c.onSurface, fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
-                        cursorBrush = SolidColor(c.primary),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                        keyboardActions = KeyboardActions(onDone = { loadPreview(manualCode) }),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-                Box(
-                    Modifier
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(c.secondaryContainer)
-                        .pressable(enabled = !busy && manualCode.isNotBlank()) { loadPreview(manualCode) }
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                ) {
-                    Text("確認", color = c.onSecondaryContainer, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
-                }
-            }
-
             if (busy) {
-                Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(color = c.primary, strokeWidth = 3.dp, modifier = Modifier.size(28.dp))
                 }
             }
@@ -426,7 +389,53 @@ fun QrScannerSheet(onMessage: (String) -> Unit) {
                 }
             }
 
-            Spacer(Modifier.height(16.dp))
+            // Compact rescan + manual short-code fallback row
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(
+                    Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(c.surfaceContainerHigh)
+                        .pressable(enabled = !busy) { launchCameraScanner() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Rounded.QrCodeScanner, contentDescription = "カメラで再スキャン", tint = c.onSurface, modifier = Modifier.size(20.dp))
+                }
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(c.surfaceContainerHigh)
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                ) {
+                    if (manualCode.isEmpty()) {
+                        Text("コード手入力", color = c.onSurfaceVariant.copy(alpha = 0.7f), fontSize = 13.5.sp)
+                    }
+                    BasicTextField(
+                        value = manualCode,
+                        onValueChange = { manualCode = it },
+                        singleLine = true,
+                        textStyle = TextStyle(color = c.onSurface, fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
+                        cursorBrush = SolidColor(c.primary),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { loadPreview(manualCode) }),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(c.secondaryContainer)
+                        .pressable(enabled = !busy && manualCode.isNotBlank()) { loadPreview(manualCode) }
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                ) {
+                    Text("確認", color = c.onSecondaryContainer, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
+                }
+            }
         }
     }
 }
