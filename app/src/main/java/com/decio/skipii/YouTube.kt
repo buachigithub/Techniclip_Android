@@ -317,11 +317,39 @@ object ArrangeSuggestions {
     private val mainHandler = Handler(Looper.getMainLooper())
 
     fun noteFromHome(homeObj: JSONObject?) {
-        val arr = homeObj?.optJSONArray("popular_redzones") ?: return
+        if (homeObj == null) return
         val parsed = ArrayList<String>()
-        for (i in 0 until arr.length()) {
-            val name = arr.optJSONObject(i)?.optString("arrange")?.trim().orEmpty()
-            if (name.isNotEmpty() && name !in parsed) parsed += name
+        homeObj.optJSONArray("popular_redzones")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val name = obj.optString("arrange").ifBlank { obj.optString("arrangement") }.trim()
+                if (name.isNotEmpty() && name !in parsed) parsed += name
+            }
+        }
+        // Fallback: aggregate real `sources` frequencies from `new_videos` & `popular_tags_sections`
+        if (parsed.isEmpty()) {
+            val counts = LinkedHashMap<String, Int>()
+            fun collectFromVideos(vArr: JSONArray?) {
+                if (vArr == null) return
+                for (i in 0 until vArr.length()) {
+                    val v = vArr.optJSONObject(i) ?: continue
+                    val srcs = v.optJSONArray("sources") ?: continue
+                    for (j in 0 until srcs.length()) {
+                        val s = srcs.optString(j).trim()
+                        if (s.isNotEmpty()) counts[s] = (counts[s] ?: 0) + 1
+                    }
+                }
+            }
+            collectFromVideos(homeObj.optJSONArray("new_videos"))
+            homeObj.optJSONArray("popular_tags_sections")?.let { secs ->
+                for (i in 0 until secs.length()) {
+                    collectFromVideos(secs.optJSONObject(i)?.optJSONArray("videos"))
+                }
+            }
+            counts.entries
+                .sortedByDescending { it.value }
+                .take(12)
+                .forEach { (name, _) -> parsed += name }
         }
         if (parsed.isNotEmpty()) {
             loaded = true
