@@ -308,6 +308,59 @@ object CharacterImages {
     fun urlFor(characterName: String): String? = images[characterName.trim().lowercase()]
 }
 
+/** Lazily loads and caches popular RED ZONE arrange names from `/api/home` (`popular_redzones`). */
+object ArrangeSuggestions {
+    val items = mutableStateListOf<String>()
+    @Volatile
+    private var loaded = false
+    private val pool = Executors.newSingleThreadExecutor()
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    fun noteFromHome(homeObj: JSONObject?) {
+        val arr = homeObj?.optJSONArray("popular_redzones") ?: return
+        val parsed = ArrayList<String>()
+        for (i in 0 until arr.length()) {
+            val name = arr.optJSONObject(i)?.optString("arrange")?.trim().orEmpty()
+            if (name.isNotEmpty() && name !in parsed) parsed += name
+        }
+        if (parsed.isNotEmpty()) {
+            loaded = true
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                items.clear()
+                items.addAll(parsed)
+            } else {
+                mainHandler.post {
+                    items.clear()
+                    items.addAll(parsed)
+                }
+            }
+        }
+    }
+
+    fun ensureLoaded() {
+        if (loaded && items.isNotEmpty()) return
+        loaded = true
+        pool.execute {
+            runCatching {
+                val req = Request.Builder()
+                    .url("${TekuZone.BASE_URL}/api/home")
+                    .get()
+                    .build()
+                Net.client.newCall(req).execute().use { res ->
+                    if (!res.isSuccessful) {
+                        loaded = false
+                        return@use
+                    }
+                    val o = JSONObject(res.body?.string().orEmpty().ifBlank { "{}" })
+                    noteFromHome(o)
+                }
+            }.onFailure {
+                loaded = false
+            }
+        }
+    }
+}
+
 /** Everything the app asks of TechniClip Zone (てくぞね) goes through here. */
 object YouTube {
 

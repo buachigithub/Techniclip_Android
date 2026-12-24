@@ -1248,27 +1248,30 @@ fun SearchScreen(state: SearchState, contentPadding: PaddingValues, onOpen: (Vid
                 }
             }
         } else if (state.field == SearchField.Arrange) {
-            val quickArranges = listOf("RED ZONE", "SCARLET ZONE", "BLUE ZONE", "GREEN ZONE", "GOLD ZONE", "WHITE ZONE", "BLACK ZONE")
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(start = 16.dp, end = 16.dp, top = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                quickArranges.forEach { arr ->
-                    Box(
-                        Modifier
-                            .clip(CircleShape)
-                            .background(c.tertiaryContainer.copy(alpha = 0.72f))
-                            .pressable(pressedScale = 0.95f) {
-                                state.query = arr
-                                submit()
-                            }
-                            .padding(horizontal = 11.dp, vertical = 5.dp),
-                    ) {
-                        Text(arr, color = c.onTertiaryContainer, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            LaunchedEffect(Unit) { ArrangeSuggestions.ensureLoaded() }
+            val quickArranges = ArrangeSuggestions.items.toList()
+            if (quickArranges.isNotEmpty()) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(start = 16.dp, end = 16.dp, top = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    quickArranges.forEach { arr ->
+                        Box(
+                            Modifier
+                                .clip(CircleShape)
+                                .background(c.tertiaryContainer.copy(alpha = 0.72f))
+                                .pressable(pressedScale = 0.95f) {
+                                    state.query = arr
+                                    submit()
+                                }
+                                .padding(horizontal = 11.dp, vertical = 5.dp),
+                        ) {
+                            Text(arr, color = c.onTertiaryContainer, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
                     }
                 }
             }

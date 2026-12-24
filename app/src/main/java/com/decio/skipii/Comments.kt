@@ -667,50 +667,64 @@ private fun CommentRow(comment: Comment, state: CommentsState, isReply: Boolean 
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (comment.pinned) Icon(Icons.Rounded.PushPin, stringResource(R.string.comments_pinned), tint = c.onSurfaceVariant, modifier = Modifier.size(14.dp))
-                Text(
-                    resolvedName,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .pressable(enabled = uname != null) {
-                            uname?.let { openChannel("${TekuZone.BASE_URL}/user/$it") }
-                        },
-                )
-                displayAge(comment.ago)?.let { Text(it, color = c.onSurfaceVariant, fontSize = 12.sp, maxLines = 1) }
-                if (comment.hearted) {
-                    Icon(Icons.Rounded.Favorite, stringResource(R.string.comments_hearted), tint = c.primary, modifier = Modifier.size(14.dp))
-                }
-                Spacer(Modifier.weight(1f))
-                if (canDelete) {
-                    val deleting = state.deletingId == comment.id
-                    if (deleting) {
-                        CircularProgressIndicator(strokeWidth = 2.dp, color = c.error, modifier = Modifier.size(14.dp))
-                    } else {
-                        Icon(
-                            Icons.Rounded.DeleteOutline,
-                            contentDescription = "コメントを削除",
-                            tint = c.error.copy(alpha = 0.78f),
-                            modifier = Modifier
-                                .size(17.dp)
-                                .pressable { confirmDelete = true },
-                        )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (comment.pinned) Icon(Icons.Rounded.PushPin, stringResource(R.string.comments_pinned), tint = c.onSurfaceVariant, modifier = Modifier.size(14.dp))
+                    Text(
+                        resolvedName,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .pressable(enabled = uname != null) {
+                                uname?.let { openChannel("${TekuZone.BASE_URL}/user/$it") }
+                            },
+                    )
+                    displayAge(comment.ago)?.let { Text(it, color = c.onSurfaceVariant, fontSize = 12.sp, maxLines = 1) }
+                    if (comment.hearted) {
+                        Icon(Icons.Rounded.Favorite, stringResource(R.string.comments_hearted), tint = c.primary, modifier = Modifier.size(14.dp))
                     }
                 }
-                Icon(
-                    Icons.Rounded.Flag,
-                    contentDescription = "コメントを通報",
-                    tint = c.onSurfaceVariant.copy(alpha = 0.55f),
-                    modifier = Modifier
-                        .size(16.dp)
-                        .pressable {
-                            ReportState.open(ReportTarget(ReportTargetType.Comment, comment.id, comment.text.take(40)))
-                        },
-                )
+                Spacer(Modifier.width(8.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (canDelete) {
+                        val deleting = state.deletingId == comment.id
+                        if (deleting) {
+                            CircularProgressIndicator(strokeWidth = 2.dp, color = c.error, modifier = Modifier.size(14.dp))
+                        } else {
+                            Icon(
+                                Icons.Rounded.DeleteOutline,
+                                contentDescription = "コメントを削除",
+                                tint = c.error.copy(alpha = 0.78f),
+                                modifier = Modifier
+                                    .size(17.dp)
+                                    .pressable { confirmDelete = true },
+                            )
+                        }
+                    }
+                    Icon(
+                        Icons.Rounded.Flag,
+                        contentDescription = "コメントを通報",
+                        tint = c.onSurfaceVariant.copy(alpha = 0.55f),
+                        modifier = Modifier
+                            .size(16.dp)
+                            .pressable {
+                                ReportState.open(ReportTarget(ReportTargetType.Comment, comment.id, comment.text.take(40)))
+                            },
+                    )
+                }
             }
             Spacer(Modifier.height(4.dp))
             TimestampLinkedText(

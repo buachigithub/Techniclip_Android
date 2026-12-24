@@ -564,6 +564,7 @@ object InnerTube {
             next == null -> {
                 // Load /api/home for popular tag chips + featured videos, and /api/search for full list
                 val homeObj = runCatching { getJson("/api/home") }.getOrNull()
+                ArrangeSuggestions.noteFromHome(homeObj)
                 homeObj?.optJSONArray("popular_tags_sections")?.let { sections ->
                     for (i in 0 until sections.length()) {
                         val tag = sections.optJSONObject(i)?.optString("tag")?.trim()?.ifBlank { null } ?: continue
@@ -586,6 +587,7 @@ object InnerTube {
             }
             next == "new" -> {
                 val homeObj = runCatching { getJson("/api/home") }.getOrNull()
+                ArrangeSuggestions.noteFromHome(homeObj)
                 val arr = homeObj?.optJSONArray("new_videos") ?: JSONArray()
                 val fromHome = (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.let(YouTube::parseVideoItem) }
                 val searchList = parseSearchList(getJson("/api/search?limit=40&offset=0"))

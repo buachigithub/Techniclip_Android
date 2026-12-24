@@ -119,6 +119,15 @@ object QrScannerState {
         open = true
     }
 
+    private fun isScanCancelled(e: Exception): Boolean {
+        val codeCancelled = e.javaClass.name.contains("MlKitException") &&
+            runCatching { e.javaClass.getMethod("getErrorCode").invoke(e) == 201 }.getOrDefault(false)
+        if (codeCancelled) return true
+        val msg = e.message.orEmpty()
+        return msg.contains("cancel", ignoreCase = true) ||
+            msg.contains("failed to scan code", ignoreCase = true)
+    }
+
     /** Launch the native Play Services QR camera scanner immediately without an intermediate sheet. */
     fun startScan(context: Context) {
         val options = GmsBarcodeScannerOptions.Builder()
@@ -133,7 +142,11 @@ object QrScannerState {
                     showWithCode(raw)
                 }
             }
+            .addOnCanceledListener {
+                // User backed out of the camera scanner; close silently.
+            }
             .addOnFailureListener { e ->
+                if (isScanCancelled(e)) return@addOnFailureListener
                 initialError = "カメラを起動できませんでした: ${e.message.orEmpty()}"
                 pendingCode = null
                 open = true
@@ -288,8 +301,17 @@ fun QrScannerSheet(onMessage: (String) -> Unit) {
                     loadPreview(raw)
                 }
             }
+            .addOnCanceledListener {
+                // User backed out of the camera scanner; keep sheet without error.
+            }
             .addOnFailureListener { e ->
-                error = "カメラQRスキャナーを起動できませんでした（下の入力欄からコードを手入力できます）: ${e.message.orEmpty()}"
+                val msg = e.message.orEmpty()
+                val cancelled = (e.javaClass.name.contains("MlKitException") &&
+                    runCatching { e.javaClass.getMethod("getErrorCode").invoke(e) == 201 }.getOrDefault(false)) ||
+                    msg.contains("cancel", ignoreCase = true) ||
+                    msg.contains("failed to scan code", ignoreCase = true)
+                if (cancelled) return@addOnFailureListener
+                error = "カメラQRスキャナーを起動できませんでした（下の入力欄からコードを手入力できます）: $msg"
             }
     }
 

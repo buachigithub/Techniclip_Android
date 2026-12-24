@@ -211,6 +211,15 @@ class PlayerState(private val scope: CoroutineScope) {
             runCatching { YouTube.details(item.id) }
                 .onSuccess { d ->
                     Log.i("SkipiiTime", "details +${android.os.SystemClock.elapsedRealtime() - openedAt}ms")
+                    if (d.item.isR18 && !R18Setting.isConfirmed(d.item.id)) {
+                        val wasExpanded = expanded
+                        current = null
+                        details = null
+                        expanded = false
+                        loading = false
+                        pendingR18Video = d.item to wasExpanded
+                        return@onSuccess
+                    }
                     details = d
                     // The player takes the video's shape before its first frame arrives.
                     if (!aspectFromFrames) d.aspect?.let { videoAspect = it }
