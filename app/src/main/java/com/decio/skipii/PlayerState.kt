@@ -126,6 +126,8 @@ class PlayerState(private val scope: CoroutineScope) {
             val d = details
             if (d != null && d.item.id == id && d.chapters.isEmpty()) details = d.copy(chapters = chapters)
         }
+        onSeek = { ms -> seekTo(ms) }
+        onMessage = { msg -> actionMessage = msg }
     }
 
     /** The open video's captions (Captions.kt). */

@@ -35,6 +35,25 @@ object CommentPosting {
         CommentFeed.invalidate(videoId)
     }
 
+    suspend fun deleteComment(videoId: String, index: Int) = withContext(Dispatchers.IO) {
+        if (!Account.signedIn) throw NotSignedInException()
+        val form = FormBody.Builder()
+            .add("video_id", videoId)
+            .add("index", index.toString())
+            .build()
+        val req = Request.Builder()
+            .url("${TekuZone.BASE_URL}/api/delete_comment")
+            .post(form)
+            .build()
+        Net.client.newCall(req).execute().use { res ->
+            if (!res.isSuccessful) {
+                val err = runCatching { JSONObject(res.body?.string().orEmpty()).optString("detail") }.getOrNull()
+                throw IOException(err?.ifBlank { null } ?: "コメントの削除に失敗しました")
+            }
+        }
+        CommentFeed.invalidate(videoId)
+    }
+
     suspend fun reply(videoId: String, @Suppress("UNUSED_PARAMETER") threadId: String, text: String) =
         comment(videoId, text)
 

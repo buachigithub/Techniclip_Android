@@ -73,16 +73,21 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ThumbUp
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.ThumbUp
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -110,6 +115,12 @@ import kotlinx.coroutines.launch
 class CommentsState(private val scope: CoroutineScope) {
     /** The watch page the first comments come from also carries the video's chapters. */
     var onChapters: ((videoId: String, chapters: List<Chapter>) -> Unit)? = null
+    /** Called when a user taps a timestamp (e.g. `1:23`) in a comment. */
+    var onSeek: ((Long) -> Unit)? = null
+    /** Optional status toast callback (e.g. after deleting a comment). */
+    var onMessage: ((String) -> Unit)? = null
+    var deletingId by mutableStateOf<String?>(null)
+        private set
 
     private var videoId: String? = null
     var comments by mutableStateOf<List<Comment>>(emptyList())
@@ -273,8 +284,42 @@ class CommentsState(private val scope: CoroutineScope) {
                 }
                 draft = ""
                 replyingTo = null
+                // Sync fresh server indices in the background so newly posted comments can also be deleted cleanly.
+                scope.launch {
+                    runCatching { CommentFeed.first(id) }.onSuccess { page ->
+                        if (videoId == id) {
+                            comments = page.comments
+                            total = page.total
+                            arrived(page.comments)
+                        }
+                    }
+                }
             }.onFailure { postError = it.message ?: str(R.string.comments_error_post) }
             posting = false
+        }
+    }
+
+    fun delete(comment: Comment) {
+        val id = videoId ?: return
+        val index = comment.serverIndex ?: comment.id.substringAfterLast('-').toIntOrNull() ?: return
+        if (deletingId != null) return
+        deletingId = comment.id
+        scope.launch {
+            runCatching { CommentPosting.deleteComment(id, index) }
+                .onSuccess {
+                    onMessage?.invoke("コメントを削除しました")
+                    runCatching { CommentFeed.first(id) }.onSuccess { page ->
+                        if (videoId == id) {
+                            comments = page.comments
+                            total = page.total
+                            arrived(page.comments)
+                        }
+                    }
+                }
+                .onFailure {
+                    onMessage?.invoke(it.message ?: "コメントの削除に失敗しました")
+                }
+            deletingId = null
         }
     }
 }
@@ -604,11 +649,14 @@ private fun Composer(state: CommentsState) {
 }
 
 @Composable
-private fun CommentRow(comment: Comment, @Suppress("UNUSED_PARAMETER") state: CommentsState, isReply: Boolean = false) {
+private fun CommentRow(comment: Comment, state: CommentsState, isReply: Boolean = false) {
     val c = MaterialTheme.colorScheme
     val openChannel = LocalChannelOpener.current
     val uname = comment.channelId?.removePrefix("@")?.takeIf { it.isNotBlank() && it != "ゲスト" }
     val resolvedName = uname?.let { UserProfiles.names[it] } ?: comment.displayName()
+    val canDelete = Account.signedIn && uname != null && Account.isSelf(uname) && comment.serverIndex != null
+    var confirmDelete by remember(comment.id) { mutableStateOf(false) }
+
     Row(Modifier.fillMaxWidth().padding(start = if (isReply) 62.dp else 20.dp, end = 20.dp, top = 12.dp, bottom = 10.dp)) {
         Box(
             Modifier.pressable(enabled = uname != null) {
@@ -638,6 +686,21 @@ private fun CommentRow(comment: Comment, @Suppress("UNUSED_PARAMETER") state: Co
                     Icon(Icons.Rounded.Favorite, stringResource(R.string.comments_hearted), tint = c.primary, modifier = Modifier.size(14.dp))
                 }
                 Spacer(Modifier.weight(1f))
+                if (canDelete) {
+                    val deleting = state.deletingId == comment.id
+                    if (deleting) {
+                        CircularProgressIndicator(strokeWidth = 2.dp, color = c.error, modifier = Modifier.size(14.dp))
+                    } else {
+                        Icon(
+                            Icons.Rounded.DeleteOutline,
+                            contentDescription = "コメントを削除",
+                            tint = c.error.copy(alpha = 0.78f),
+                            modifier = Modifier
+                                .size(17.dp)
+                                .pressable { confirmDelete = true },
+                        )
+                    }
+                }
                 Icon(
                     Icons.Rounded.Flag,
                     contentDescription = "コメントを通報",
@@ -650,9 +713,115 @@ private fun CommentRow(comment: Comment, @Suppress("UNUSED_PARAMETER") state: Co
                 )
             }
             Spacer(Modifier.height(4.dp))
-            Text(comment.text, fontSize = 14.sp, lineHeight = 20.sp)
+            TimestampLinkedText(
+                text = comment.text,
+                onSeek = state.onSeek,
+                color = c.onSurface,
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
+            )
         }
     }
+
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("コメントを削除", fontWeight = FontWeight.Bold) },
+            text = { Text("このコメントを削除しますか？この操作は取り消せません。") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        confirmDelete = false
+                        state.delete(comment)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = c.error, contentColor = c.onError),
+                ) {
+                    Text("削除")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDelete = false }) {
+                    Text("キャンセル")
+                }
+            },
+        )
+    }
+}
+
+private val TIMESTAMP_REGEX = Regex("""(?<![0-9:.])(?:(\d{1,2}):)?([0-5]?\d):([0-5]\d)(?![0-9:])""")
+
+internal fun parseTimestampMs(match: MatchResult): Long? {
+    val hours = match.groupValues[1].toLongOrNull() ?: 0L
+    val mins = match.groupValues[2].toLongOrNull() ?: return null
+    val secs = match.groupValues[3].toLongOrNull() ?: return null
+    if (hours > 99L) return null
+    return ((hours * 3600L) + (mins * 60L) + secs) * 1000L
+}
+
+/**
+ * Renders text with clickable timestamps (`0:45`, `1:23`, `1:02:03`) that seek the active video player.
+ */
+@Composable
+internal fun TimestampLinkedText(
+    text: String,
+    onSeek: ((Long) -> Unit)?,
+    modifier: Modifier = Modifier,
+    color: Color = MaterialTheme.colorScheme.onSurface,
+    fontSize: androidx.compose.ui.unit.TextUnit = 14.sp,
+    lineHeight: androidx.compose.ui.unit.TextUnit = 20.sp,
+    fontWeight: FontWeight = FontWeight.Normal,
+) {
+    if (onSeek == null || !TIMESTAMP_REGEX.containsMatchIn(text)) {
+        Text(
+            text = text,
+            modifier = modifier,
+            color = color,
+            fontSize = fontSize,
+            lineHeight = lineHeight,
+            fontWeight = fontWeight,
+        )
+        return
+    }
+    val linkColor = MaterialTheme.colorScheme.primary
+    val annotated = remember(text, linkColor, onSeek) {
+        androidx.compose.ui.text.buildAnnotatedString {
+            var cursor = 0
+            for (m in TIMESTAMP_REGEX.findAll(text)) {
+                val start = m.range.first
+                val end = m.range.last + 1
+                if (start > cursor) append(text.substring(cursor, start))
+                val ms = parseTimestampMs(m)
+                if (ms != null) {
+                    pushLink(
+                        androidx.compose.ui.text.LinkAnnotation.Clickable(
+                            tag = "ts_$ms",
+                            styles = androidx.compose.ui.text.TextLinkStyles(
+                                style = androidx.compose.ui.text.SpanStyle(
+                                    color = linkColor,
+                                    fontWeight = FontWeight.Bold,
+                                ),
+                            ),
+                            linkInteractionListener = { onSeek(ms) },
+                        ),
+                    )
+                    append(m.value)
+                    pop()
+                } else {
+                    append(m.value)
+                }
+                cursor = end
+            }
+            if (cursor < text.length) append(text.substring(cursor))
+        }
+    }
+    Text(
+        text = annotated,
+        modifier = modifier,
+        color = color,
+        fontSize = fontSize,
+        lineHeight = lineHeight,
+        fontWeight = fontWeight,
+    )
 }
 
 /**

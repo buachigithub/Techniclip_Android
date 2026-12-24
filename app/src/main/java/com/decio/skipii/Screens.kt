@@ -136,11 +136,16 @@ fun HomeScreen(
 ) {
     val signedIn = Account.signedIn
     val context = LocalContext.current
+    var collabStatus by remember { mutableStateOf("active") }
     var collabs by remember { mutableStateOf<List<CollaborationEvent>>(emptyList()) }
+    var collabsLoading by remember { mutableStateOf(false) }
     var selectedCollab by remember { mutableStateOf<CollaborationEvent?>(null) }
     LaunchedEffect(signedIn) { lib.home.ensureLoaded() }
-    LaunchedEffect(Unit) {
-        runCatching { InnerTube.activeCollaborations() }.onSuccess { collabs = it }
+    LaunchedEffect(collabStatus) {
+        collabsLoading = true
+        runCatching { InnerTube.collaborations(collabStatus) }
+            .onSuccess { collabs = it }
+        collabsLoading = false
     }
     CollapsingHeaderLayout(
         resetKey = scrollToTop to lib.home.generation,
@@ -149,10 +154,13 @@ fun HomeScreen(
         val home = lib.home
         FeedList(home, contentPadding.withTop(top), onOpen, header = {
             item(key = "chips") { if (home.chips.isNotEmpty()) HomeChips(home.chips, home.chip, home::selectChip) }
-            if (collabs.isNotEmpty() && home.chip == null) {
+            if ((collabs.isNotEmpty() || collabStatus != "active") && home.chip == null) {
                 item(key = "collabs") {
                     ActiveCollaborationsSection(
                         collabs = collabs,
+                        status = collabStatus,
+                        loading = collabsLoading,
+                        onStatusChange = { collabStatus = it },
                         onSelect = { selectedCollab = it },
                         onOpenBrowserCreate = {
                             runCatching {
@@ -197,10 +205,19 @@ fun HomeScreen(
 @Composable
 private fun ActiveCollaborationsSection(
     collabs: List<CollaborationEvent>,
+    status: String,
+    loading: Boolean,
+    onStatusChange: (String) -> Unit,
     onSelect: (CollaborationEvent) -> Unit,
     onOpenBrowserCreate: () -> Unit,
 ) {
     val c = MaterialTheme.colorScheme
+    val statusLabels = listOf("active" to "開催中", "finished" to "終了済み", "all" to "すべて")
+    val sectionHeading = when (status) {
+        "finished" -> "終了済みの合作"
+        "all" -> "合作イベント"
+        else -> "開催中の合作"
+    }
     Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 10.dp)) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp),
@@ -209,7 +226,7 @@ private fun ActiveCollaborationsSection(
             Icon(Icons.Rounded.GroupWork, null, tint = c.primary, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(7.dp))
             Text(
-                "開催中の合作",
+                sectionHeading,
                 fontFamily = RoundedHeavy,
                 fontWeight = FontWeight.ExtraBold,
                 fontSize = 16.sp,
@@ -228,43 +245,139 @@ private fun ActiveCollaborationsSection(
                 Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, tint = c.primary, modifier = Modifier.size(13.dp))
             }
         }
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            items(collabs, key = { it.id }) { collab ->
-                Column(
+            statusLabels.forEach { (key, label) ->
+                val selected = status == key
+                Box(
                     Modifier
-                        .width(236.dp)
-                        .pressable(pressedScale = 0.97f) { onSelect(collab) }
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(c.surfaceContainerLow)
-                        .padding(14.dp),
+                        .pressable(pressedScale = 0.96f) { if (!selected) onStatusChange(key) }
+                        .clip(CircleShape)
+                        .background(if (selected) c.primaryContainer else c.surfaceContainerHigh)
+                        .padding(horizontal = 11.dp, vertical = 5.dp),
                 ) {
                     Text(
-                        collab.title,
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 14.5.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        label,
+                        color = if (selected) c.onPrimaryContainer else c.onSurfaceVariant,
+                        fontSize = 11.5.sp,
+                        fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
                     )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        "締切: ${collab.endDate.ifBlank { "未定" }}",
-                        color = c.primary,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                    )
-                    if (collab.materialsInfo.isNotBlank()) {
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            collab.materialsInfo.replace("\r\n", " ").replace("\n", " "),
-                            color = c.onSurfaceVariant,
-                            fontSize = 11.5.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                }
+            }
+            if (loading) {
+                Spacer(Modifier.width(4.dp))
+                CircularProgressIndicator(
+                    modifier = Modifier.size(14.dp),
+                    strokeWidth = 2.dp,
+                    color = c.primary,
+                )
+            }
+        }
+        if (collabs.isEmpty() && !loading) {
+            Text(
+                "該当する合作イベントはありません",
+                color = c.onSurfaceVariant,
+                fontSize = 12.5.sp,
+                modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp),
+            )
+        } else {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                items(collabs, key = { it.id }) { collab ->
+                    val organizerText = collab.organizerName.ifBlank {
+                        collab.organizerTwitter.removePrefix("@").takeIf { it.isNotBlank() }?.let { "@$it" } ?: ""
+                    }
+                    Box(
+                        Modifier
+                            .width(252.dp)
+                            .heightIn(min = 104.dp)
+                            .pressable(pressedScale = 0.97f) { onSelect(collab) }
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(c.surfaceContainerLow),
+                    ) {
+                        if (!collab.thumbnailUrl.isNullOrBlank()) {
+                            AsyncImage(
+                                model = collab.thumbnailUrl,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .graphicsLayer { alpha = 0.42f },
+                            )
+                            Box(
+                                Modifier
+                                    .matchParentSize()
+                                    .background(
+                                        Brush.horizontalGradient(
+                                            0f to c.surfaceContainerLow,
+                                            0.46f to c.surfaceContainerLow.copy(alpha = 0.88f),
+                                            1f to c.surfaceContainerLow.copy(alpha = 0.25f),
+                                        ),
+                                    ),
+                            )
+                        }
+                        Column(Modifier.fillMaxWidth().padding(14.dp)) {
+                            Text(
+                                collab.title,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 14.5.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    "締切: ${collab.endDate.ifBlank { "未定" }}",
+                                    color = c.primary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                )
+                                if (collab.allowSubmission) {
+                                    Text(
+                                        "提出可",
+                                        color = c.onSecondaryContainer,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(c.secondaryContainer)
+                                            .padding(horizontal = 7.dp, vertical = 1.dp),
+                                    )
+                                }
+                            }
+                            if (organizerText.isNotBlank()) {
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    "主催: $organizerText",
+                                    color = c.onSurfaceVariant,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            } else if (collab.materialsInfo.isNotBlank()) {
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    collab.materialsInfo.replace("\r\n", " ").replace("\n", " "),
+                                    color = c.onSurfaceVariant,
+                                    fontSize = 11.5.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -272,14 +385,15 @@ private fun ActiveCollaborationsSection(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-private fun CollaborationDetailSheet(
+internal fun CollaborationDetailSheet(
     collab: CollaborationEvent,
     onDismiss: () -> Unit,
     onOpenInBrowser: () -> Unit,
 ) {
     val c = MaterialTheme.colorScheme
+    val context = LocalContext.current
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -288,19 +402,35 @@ private fun CollaborationDetailSheet(
         Column(
             Modifier
                 .fillMaxWidth()
-                .heightIn(max = 560.dp)
+                .heightIn(max = 600.dp)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),
         ) {
+            if (!collab.thumbnailUrl.isNullOrBlank()) {
+                AsyncImage(
+                    model = collab.thumbnailUrl,
+                    contentDescription = collab.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(16f / 9f)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(c.surfaceContainerHigh),
+                )
+                Spacer(Modifier.height(14.dp))
+            }
             Text(
                 collab.title,
                 fontFamily = RoundedHeavy,
                 fontWeight = FontWeight.ExtraBold,
                 fontSize = 21.sp,
             )
-            Spacer(Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Spacer(Modifier.height(8.dp))
+            androidx.compose.foundation.layout.FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
                 Box(
                     Modifier
                         .clip(RoundedCornerShape(10.dp))
@@ -314,13 +444,72 @@ private fun CollaborationDetailSheet(
                         fontWeight = FontWeight.Bold,
                     )
                 }
-                if (collab.organizerTwitter.isNotBlank()) {
-                    Text(
-                        "主催: @${collab.organizerTwitter.removePrefix("@")}",
-                        color = c.onSurfaceVariant,
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
+                if (collab.signupRequired) {
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(c.tertiaryContainer)
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                    ) {
+                        Text(
+                            "事前意思表示が必要",
+                            color = c.onTertiaryContainer,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+                if (collab.allowSubmission) {
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(c.secondaryContainer)
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                    ) {
+                        Text(
+                            "サイト提出対応",
+                            color = c.onSecondaryContainer,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+            }
+            if (collab.organizerName.isNotBlank() || collab.organizerTwitter.isNotBlank()) {
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (collab.organizerName.isNotBlank()) {
+                        Text(
+                            "主催: ${collab.organizerName}",
+                            color = c.onSurface,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                    val tw = collab.organizerTwitter.removePrefix("@").trim()
+                    if (tw.isNotBlank()) {
+                        Text(
+                            "@$tw",
+                            color = c.primary,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .pressable {
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent(Intent.ACTION_VIEW, Uri.parse("https://x.com/$tw"))
+                                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                        )
+                                    }
+                                }
+                                .clip(CircleShape)
+                                .background(c.surfaceContainerHigh)
+                                .padding(horizontal = 9.dp, vertical = 3.dp),
+                        )
+                    }
                 }
             }
             if (collab.materialsInfo.isNotBlank()) {

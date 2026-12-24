@@ -47,14 +47,27 @@ data class RatedCategories(
 }
 
 @Immutable
+data class VideoAuthor(
+    val username: String,
+    val name: String,
+    val avatar: String? = null,
+)
+
+@Immutable
 data class CollaborationEvent(
     val id: String,
     val title: String,
     val description: String,
     val startDate: String,
     val endDate: String,
-    val organizerTwitter: String,
-    val materialsInfo: String,
+    val organizerName: String = "",
+    val organizerTwitter: String = "",
+    val materialsInfo: String = "",
+    val thumbnailUrl: String? = null,
+    val signupRequired: Boolean = false,
+    val allowSubmission: Boolean = false,
+    val isAutoRegistered: Boolean = false,
+    val registeredBy: String = "",
 )
 
 @Immutable
@@ -97,6 +110,7 @@ data class VideoDetails(
     val characters: List<String> = emptyList(),
     val tags: List<String> = emptyList(),
     val respectTo: String? = null,
+    val authors: List<VideoAuthor> = emptyList(),
 )
 
 @Immutable
@@ -153,6 +167,7 @@ data class Comment(
     val replyCount: Int,
     val repliesToken: String?,
     val liked: Boolean = false,
+    val serverIndex: Int? = null,
 )
 
 @Immutable
@@ -479,7 +494,21 @@ object StreamCache {
     internal fun parseRecordFromVideoApi(fallbackId: String, o: JSONObject): TekuVideoRecord {
         val id = o.optString("id").ifBlank { o.optString("video_id") }.ifBlank { fallbackId }
         val title = o.optString("title").ifBlank { "無題の動画" }
-        val authorObj = o.optJSONArray("authors")?.optJSONObject(0) ?: o.optJSONObject("primary_author")
+        val authorsArr = o.optJSONArray("authors")
+        val authorsList = buildList {
+            if (authorsArr != null) {
+                for (i in 0 until authorsArr.length()) {
+                    val aObj = authorsArr.optJSONObject(i) ?: continue
+                    val u = aObj.optString("username").trim()
+                    if (u.isEmpty()) continue
+                    val n = aObj.optString("name").trim().ifBlank { u }
+                    val av = TekuZone.absUrl(aObj.optString("avatar_url").ifBlank { null })
+                    UserProfiles.note(u, n, av)
+                    add(VideoAuthor(username = u, name = n, avatar = av))
+                }
+            }
+        }
+        val authorObj = authorsArr?.optJSONObject(0) ?: o.optJSONObject("primary_author")
         val rawAuthor = when (val a = o.opt("author")) {
             is JSONArray -> a.optString(0)
             is String -> a
@@ -489,6 +518,9 @@ object StreamCache {
         val displayName = authorObj?.optString("name")?.ifBlank { null } ?: username
         val avatar = TekuZone.absUrl(authorObj?.optString("avatar_url")?.ifBlank { null })
         UserProfiles.note(username, displayName, avatar)
+        val resolvedAuthors = authorsList.ifEmpty {
+            listOf(VideoAuthor(username = username, name = displayName, avatar = avatar))
+        }
         val isFollowing = if (authorObj?.has("is_following") == true) authorObj.optBoolean("is_following") else null
 
         val isHls = o.optBoolean("is_hls", false) && o.optString("hls_path").isNotBlank()
@@ -573,6 +605,7 @@ object StreamCache {
                 replyCount = 0,
                 repliesToken = null,
                 liked = false,
+                serverIndex = i,
             )
         }
 
@@ -610,6 +643,7 @@ object StreamCache {
             characters = characters,
             tags = tags,
             respectTo = respect.ifBlank { null },
+            authors = resolvedAuthors,
         )
 
         return TekuVideoRecord(

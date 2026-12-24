@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.content.res.Configuration
 import android.content.pm.PackageManager
 import android.os.Build
@@ -159,6 +160,7 @@ class MainActivity : ComponentActivity() {
         }
         NewVideos.takeVideo(intent)?.let { NewVideos.opening = it }
         LiveControls.takeOpen(intent)
+        AppDeepLinks.consume(intent)
         setContent { SkipiiTheme { XrAppHost() } }
     }
 
@@ -167,6 +169,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         NewVideos.takeVideo(intent)?.let { NewVideos.opening = it }
         LiveControls.takeOpen(intent)
+        AppDeepLinks.consume(intent)
     }
 
     override fun onStart() {
@@ -227,6 +230,7 @@ fun SkipiiApp() {
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
     var openPlaylist by remember { mutableStateOf<PlaylistRef?>(null) }
     var openChannel by rememberSaveable { mutableStateOf<String?>(null) }
+    var deepLinkCollab by remember { mutableStateOf<CollaborationEvent?>(null) }
     // Kept after closing so the page can slide out with its content.
     var channelState by remember { mutableStateOf(openChannel?.let { ChannelState(it, scope) }) }
     val playlistFeed = remember(openPlaylist?.id) { openPlaylist?.let { lib.playlistFeed(it.id) } }
@@ -268,6 +272,71 @@ fun SkipiiApp() {
         settingsOpen = false
         if (tab == Tab.Shorts) tab = shortsFrom
         player.open(video)
+    }
+    // Android App Links (https://zone.techniclip.com/..., tekuzone://...): route directly in-app.
+    LaunchedEffect(AppDeepLinks.pending) {
+        val target = AppDeepLinks.pending ?: return@LaunchedEffect
+        AppDeepLinks.pending = null
+        settingsOpen = false
+        signingIn = false
+        when (target) {
+            is AppDeepLinks.Target.Video -> {
+                if (tab == Tab.Shorts) tab = shortsFrom
+                val loaded = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching { StreamCache.getOrLoad(target.id).details.item }.getOrNull()
+                }
+                val video = loaded ?: VideoItem(
+                    id = target.id,
+                    title = "読み込み中...",
+                    channel = "",
+                    channelUrl = null,
+                    thumbnail = "${TekuZone.BASE_URL}/thumbnails/${target.id}.jpg",
+                    avatar = null,
+                    durationSec = 0L,
+                    views = -1L,
+                    uploaded = null,
+                )
+                player.open(video)
+            }
+            is AppDeepLinks.Target.User -> {
+                if (tab == Tab.Shorts) tab = shortsFrom
+                val url = "${TekuZone.BASE_URL}/user/${target.username}"
+                player.sheet = null
+                player.expanded = false
+                if (channelState?.url != url) channelState = ChannelState(url, scope)
+                playlistOverChannel = false
+                openChannel = url
+            }
+            is AppDeepLinks.Target.Collaboration -> {
+                if (tab == Tab.Shorts) tab = shortsFrom
+                val event = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching { InnerTube.collaborationDetail(target.id) }.getOrNull()
+                }
+                if (event != null) {
+                    deepLinkCollab = event
+                } else {
+                    player.actionMessage = "合作情報を読み込めませんでした"
+                }
+            }
+            is AppDeepLinks.Target.Playlist -> {
+                if (tab == Tab.Shorts) tab = shortsFrom
+                player.sheet = null
+                player.expanded = false
+                playlistOverChannel = false
+                openPlaylist = PlaylistRef(target.id, "マイリスト", null, null)
+            }
+            AppDeepLinks.Target.Shorts -> {
+                if (ShortsSetting.enabled) {
+                    if (tab != Tab.Shorts) shortsFrom = tab
+                    openPlaylist = null
+                    openChannel = null
+                    tab = Tab.Shorts
+                }
+            }
+            is AppDeepLinks.Target.Qr -> {
+                QrScannerState.showWithCode(target.code)
+            }
+        }
     }
     // Bumped when the already-selected tab is tapped; that tab's list scrolls to the top.
     val scrollToTop = remember { mutableStateMapOf<Tab, Int>() }
@@ -944,6 +1013,21 @@ fun SkipiiApp() {
         player.playlistTarget?.let { video -> SaveToPlaylistSheet(player, video, maxHeight = maxHeight - panelRestTop(player)) }
         ReportSheet(onMessage = { player.actionMessage = it })
         QrScannerSheet(onMessage = { player.actionMessage = it })
+        deepLinkCollab?.let { collab ->
+            CollaborationDetailSheet(
+                collab = collab,
+                onDismiss = { deepLinkCollab = null },
+                onOpenInBrowser = {
+                    deepLinkCollab = null
+                    runCatching {
+                        host.startActivity(
+                            Intent(Intent.ACTION_VIEW, Uri.parse("${TekuZone.BASE_URL}/collaborations/${collab.id}"))
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                        )
+                    }
+                },
+            )
+        }
         player.pendingR18Video?.let { (r18Video, _) ->
             AlertDialog(
                 onDismissRequest = { player.dismissPendingR18() },
@@ -1033,3 +1117,61 @@ private fun QueueMessage(player: PlayerState, modifier: Modifier) {
 
 /** Moodii's spatial spring (Motion.spatial there): the default for anything that moves in space. */
 private fun <T> MoodiiSpatial() = spring<T>(dampingRatio = 0.86f, stiffness = 650f)
+
+/** Parses Android App Links (`https://zone.techniclip.com/...`) and `tekuzone://` URIs. */
+object AppDeepLinks {
+    sealed interface Target {
+        data class Video(val id: String) : Target
+        data class User(val username: String) : Target
+        data class Collaboration(val id: String) : Target
+        data class Playlist(val id: String) : Target
+        data object Shorts : Target
+        data class Qr(val code: String) : Target
+    }
+
+    var pending by mutableStateOf<Target?>(null)
+
+    fun consume(intent: Intent?) {
+        if (intent?.action != Intent.ACTION_VIEW) return
+        val uri = intent.data ?: return
+        parse(uri)?.let { pending = it }
+    }
+
+    fun parse(uri: Uri): Target? {
+        val scheme = uri.scheme?.lowercase() ?: return null
+        if (scheme == "tekuzone") {
+            val host = uri.host?.lowercase().orEmpty()
+            val segs = uri.pathSegments.orEmpty()
+            return when (host) {
+                "video" -> segs.firstOrNull()?.takeIf { it.isNotBlank() }?.let(Target::Video)
+                "user" -> segs.firstOrNull()?.takeIf { it.isNotBlank() }?.let(Target::User)
+                "collaboration", "collaborations" -> segs.firstOrNull()?.takeIf { it.isNotBlank() }?.let(Target::Collaboration)
+                "playlist" -> segs.firstOrNull()?.takeIf { it.isNotBlank() }?.let(Target::Playlist)
+                "shorts" -> Target.Shorts
+                "qr", "event-login" -> Target.Qr(uri.toString())
+                else -> null
+            }
+        }
+        if (scheme != "https" && scheme != "http") return null
+        if (!uri.host.equals(TekuZone.HOST, ignoreCase = true)) return null
+        val segs = uri.pathSegments.orEmpty()
+        if (segs.isEmpty()) return null
+        val head = if (segs.first() == "renewed" && segs.size >= 2) segs.drop(1) else segs
+        return when (head.firstOrNull()?.lowercase()) {
+            "video" -> head.getOrNull(1)?.takeIf { it.isNotBlank() }?.let(Target::Video)
+            "user" -> head.getOrNull(1)?.takeIf { it.isNotBlank() }?.let(Target::User)
+            "collaborations" -> head.getOrNull(1)
+                ?.takeIf { it.isNotBlank() && it != "new" }
+                ?.let(Target::Collaboration)
+            "playlist" -> head.getOrNull(1)?.takeIf { it.isNotBlank() }?.let(Target::Playlist)
+            "shorts" -> Target.Shorts
+            "qr" -> {
+                val code = head.getOrNull(1)?.takeIf { it.isNotBlank() }
+                    ?: uri.getQueryParameter("code")?.takeIf { it.isNotBlank() }
+                    ?: uri.toString()
+                Target.Qr(code)
+            }
+            else -> null
+        }
+    }
+}

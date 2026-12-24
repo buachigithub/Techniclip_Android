@@ -97,12 +97,27 @@ fun interface QrCustomHandler {
 object QrScannerState {
     var open by mutableStateOf(false)
         private set
+    var pendingCode by mutableStateOf<String?>(null)
+        internal set
 
     /** Extension point for future local/event-login QR schemes. */
     val customHandlers = mutableListOf<QrCustomHandler>()
 
-    fun show() { open = true }
-    fun dismiss() { open = false }
+    fun show() {
+        pendingCode = null
+        open = true
+    }
+
+    fun showWithCode(code: String) {
+        val trimmed = code.trim()
+        pendingCode = trimmed.ifBlank { null }
+        open = true
+    }
+
+    fun dismiss() {
+        open = false
+        pendingCode = null
+    }
 }
 
 object QrApi {
@@ -195,6 +210,13 @@ fun QrScannerSheet(onMessage: (String) -> Unit) {
                     error = e.message ?: "QRコードの確認に失敗しました"
                 }
         }
+    }
+
+    androidx.compose.runtime.LaunchedEffect(QrScannerState.pendingCode) {
+        val incoming = QrScannerState.pendingCode ?: return@LaunchedEffect
+        QrScannerState.pendingCode = null
+        manualCode = incoming
+        loadPreview(incoming)
     }
 
     fun executeScan(code: String) {

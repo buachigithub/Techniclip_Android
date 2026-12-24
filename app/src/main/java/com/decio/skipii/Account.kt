@@ -1042,21 +1042,44 @@ object InnerTube {
         }
     }
 
-    suspend fun activeCollaborations(): List<CollaborationEvent> = withContext(Dispatchers.IO) {
-        val arr = getJsonArray("/api/collaborations?status=active")
-        (0 until arr.length()).mapNotNull { i ->
-            val o = arr.optJSONObject(i) ?: return@mapNotNull null
-            val id = o.optString("id").ifBlank { o.optString("collab_id") }.ifBlank { return@mapNotNull null }
-            CollaborationEvent(
-                id = id,
-                title = o.optString("title").ifBlank { "合作イベント" },
-                description = o.optString("description").trim(),
-                startDate = o.optString("start_date").trim(),
-                endDate = o.optString("end_date").trim(),
-                organizerTwitter = o.optString("organizer_twitter").trim(),
-                materialsInfo = o.optString("materials_info").trim(),
-            )
+    private fun parseCollaboration(o: JSONObject): CollaborationEvent? {
+        val id = o.optString("id").ifBlank { o.optString("collab_id") }.ifBlank { return null }
+        val organizer = o.optString("organizer_name").trim()
+            .ifBlank { o.optString("organizer").trim() }
+        return CollaborationEvent(
+            id = id,
+            title = o.optString("title").ifBlank { "合作イベント" },
+            description = o.optString("description").trim(),
+            startDate = o.optString("start_date").trim(),
+            endDate = o.optString("end_date").trim(),
+            organizerName = organizer,
+            organizerTwitter = o.optString("organizer_twitter").trim(),
+            materialsInfo = o.optString("materials_info").trim(),
+            thumbnailUrl = TekuZone.absUrl(o.optString("thumbnail_path").ifBlank { null }),
+            signupRequired = o.optBoolean("signup_required", false),
+            allowSubmission = o.optBoolean("allow_submission", false),
+            isAutoRegistered = o.optBoolean("is_auto_registered", false),
+            registeredBy = o.optString("registered_by").trim(),
+        )
+    }
+
+    suspend fun collaborations(status: String = "active"): List<CollaborationEvent> = withContext(Dispatchers.IO) {
+        val query = when (status) {
+            "active", "finished" -> "?status=$status"
+            else -> "?status=all"
         }
+        val arr = getJsonArray("/api/collaborations$query")
+        (0 until arr.length()).mapNotNull { i ->
+            arr.optJSONObject(i)?.let(::parseCollaboration)
+        }
+    }
+
+    suspend fun activeCollaborations(): List<CollaborationEvent> = collaborations("active")
+
+    suspend fun collaborationDetail(eventId: String): CollaborationEvent? = withContext(Dispatchers.IO) {
+        val encoded = URLEncoder.encode(eventId, "UTF-8")
+        val o = getJson("/api/collaborations/$encoded")
+        parseCollaboration(o)
     }
 
     suspend fun setInWatchLater(videoId: String, add: Boolean) = setInPlaylist("WL", videoId, add)

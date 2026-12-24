@@ -305,8 +305,9 @@ fun PlayerScreen(
                             color = c.onSurfaceVariant, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                         )
                         if (descriptionOpen && details != null) {
-                            Text(
-                                details.description,
+                            TimestampLinkedText(
+                                text = details.description,
+                                onSeek = { state.seekTo(it) },
                                 modifier = Modifier.padding(top = 10.dp),
                                 color = c.onSurfaceVariant,
                                 fontSize = 14.sp,
@@ -347,6 +348,48 @@ fun PlayerScreen(
                                     onSubscribe = state::toggleSubscribe,
                                     onMessage = { state.actionMessage = it },
                                 )
+                            }
+                        }
+                        val coAuthors = details?.authors.orEmpty().drop(1)
+                        if (coAuthors.isNotEmpty()) {
+                            val openCoChannel = LocalChannelOpener.current
+                            Spacer(Modifier.height(10.dp))
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    "共作者 (${details?.authors?.size ?: 0}名)",
+                                    color = c.onSurfaceVariant,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                coAuthors.forEach { co ->
+                                    val coName = UserProfiles.names[co.username] ?: co.name
+                                    val coUrl = "${TekuZone.BASE_URL}/user/${co.username}"
+                                    Row(
+                                        Modifier
+                                            .pressable(pressedScale = 0.96f) { openCoChannel(coUrl) }
+                                            .clip(CircleShape)
+                                            .background(c.surfaceContainerHigh)
+                                            .padding(start = 4.dp, end = 10.dp, top = 4.dp, bottom = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        ChannelAvatar(co.avatar, coName, size = 22, usernameOrUrl = coUrl)
+                                        Text(
+                                            coName,
+                                            color = c.onSurface,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
                             }
                         }
                         // Speed and audio only live in the player's bar now (PlayerBar.kt).
